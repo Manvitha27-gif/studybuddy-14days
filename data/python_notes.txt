@@ -1,0 +1,25 @@
+# Python Programming Notes
+
+Python is a high-level programming language.
+
+## Variables
+Variables store data values.
+
+Example:
+name = "StudyBuddy"
+age = 20
+
+## Data Types
+Python supports integers, floats, strings and booleans.
+
+## Conditional Statements
+If, elif and else statements help make decisions.
+
+## Loops
+For loops and while loops repeat a block of code.
+
+## Functions
+Functions are reusable blocks of code.
+
+## Applications
+Python is used in Data Science, Machine Learning, Artificial Intelligence and Web Development.
