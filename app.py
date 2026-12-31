@@ -1,12 +1,9 @@
 
-
 import streamlit as st
 
+from studybuddy.rag import rag_chain
 from studybuddy.loaders import load_all
 from studybuddy.chains import summarise_chain
-
-# Import your existing Day 07 functions
-from studybuddy.chains import study_chain, make_flashcards
 from studybuddy.chat import chat
 
 
@@ -34,95 +31,11 @@ if "history" not in st.session_state:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-if "explanation" not in st.session_state:
-    st.session_state.explanation = None
+if "rag_answer" not in st.session_state:
+    st.session_state.rag_answer = None
 
-if "flashcards" not in st.session_state:
-    st.session_state.flashcards = None
-
-
-# --------------------------------------------------
-# SIDEBAR - STUDY TOOLS
-# --------------------------------------------------
-
-st.sidebar.title("Study Tools")
-
-topic = st.sidebar.text_input(
-    "Enter your study topic",
-    placeholder="Example: Python Programming"
-)
-
-
-# EXPLAIN BUTTON
-if st.sidebar.button("Explain", use_container_width=True):
-
-    if topic.strip():
-        try:
-            with st.spinner("Preparing explanation..."):
-
-                result = study_chain.invoke({
-                    "topic": topic,
-                    "level": "college"
-                })
-
-            st.session_state.explanation = str(result)
-
-        except Exception as e:
-            st.sidebar.error(f"Explanation error: {e}")
-
-    else:
-        st.sidebar.warning("Please enter a topic.")
-
-
-# FLASHCARDS BUTTON
-if st.sidebar.button("Flashcards", use_container_width=True):
-
-    if topic.strip():
-        try:
-            with st.spinner("Generating flashcards..."):
-
-                result = make_flashcards(topic)
-
-            st.session_state.flashcards = result.flashcards
-
-        except Exception as e:
-            st.sidebar.error(f"Flashcard error: {e}")
-
-    else:
-        st.sidebar.warning("Please enter a topic.")
-
-
-# --------------------------------------------------
-# DISPLAY EXPLANATION
-# --------------------------------------------------
-
-if st.session_state.explanation:
-
-    st.subheader("📖 Explanation")
-
-    st.write(st.session_state.explanation)
-
-
-# --------------------------------------------------
-# DISPLAY FLASHCARDS
-# --------------------------------------------------
-
-if st.session_state.flashcards:
-
-    st.subheader("🗂️ Your Flashcards")
-
-    for i, card in enumerate(
-        st.session_state.flashcards,
-        start=1
-    ):
-
-        with st.expander(
-            f"Flashcard {i}: {card.question}"
-        ):
-
-            st.write("**Answer:**")
-
-            st.write(card.answer)
+if "rag_docs" not in st.session_state:
+    st.session_state.rag_docs = []
 
 
 # --------------------------------------------------
@@ -172,7 +85,103 @@ if st.button("Summarise My Notes", use_container_width=True):
 
 
 # --------------------------------------------------
-# CHAT INTERFACE
+# DAY 11 - ASK MY NOTES
+# --------------------------------------------------
+
+st.divider()
+
+st.subheader("📚 Ask My Notes")
+
+st.write(
+    "Ask questions about your PDF and text notes. "
+    "StudyBuddy will search your Chroma database "
+    "and generate answers using your notes."
+)
+
+with st.form("ask_notes_form"):
+
+    question = st.text_input(
+        "Enter your question:",
+        placeholder="What is the main topic of my notes?"
+    )
+
+    ask_button = st.form_submit_button(
+        "Get Answer",
+        use_container_width=True
+    )
+
+if ask_button:
+
+    if question.strip():
+
+        try:
+
+            with st.spinner("Searching your notes..."):
+
+                chain = rag_chain()
+
+                result = chain.invoke(question)
+
+            st.session_state.rag_answer = result["answer"]
+            st.session_state.rag_docs = result["docs"]
+
+        except Exception as e:
+
+            st.error(f"RAG error: {e}")
+
+    else:
+
+        st.warning("Please enter a question.")
+
+
+# DISPLAY RAG ANSWER
+
+if st.session_state.rag_answer is not None:
+
+    st.subheader("💡 Answer")
+
+    st.write(st.session_state.rag_answer)
+
+    with st.expander("📖 View Sources"):
+
+        if st.session_state.rag_docs:
+
+            for i, doc in enumerate(
+                st.session_state.rag_docs,
+                start=1
+            ):
+
+                source = doc.metadata.get(
+                    "source",
+                    "Unknown source"
+                )
+
+                page = doc.metadata.get("page")
+
+                if page is not None:
+                    page = int(page) + 1
+                else:
+                    page = "Unknown"
+
+                st.markdown(
+                    f"**Source {i}:** {source}"
+                )
+
+                st.markdown(
+                    f"**Page:** {page}"
+                )
+
+                st.write(doc.page_content)
+
+                st.divider()
+
+        else:
+
+            st.write("No sources retrieved.")
+
+
+# --------------------------------------------------
+# DAY 06 - CHAT INTERFACE
 # --------------------------------------------------
 
 st.divider()
@@ -181,6 +190,7 @@ st.subheader("💬 Chat with StudyBuddy")
 
 
 # DISPLAY PREVIOUS MESSAGES
+
 for message in st.session_state.messages:
 
     with st.chat_message(message["role"]):
@@ -189,6 +199,7 @@ for message in st.session_state.messages:
 
 
 # USER INPUT
+
 user_input = st.chat_input(
     "Ask StudyBuddy anything..."
 )

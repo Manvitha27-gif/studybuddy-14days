@@ -1,26 +1,38 @@
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-# Your other existing imports
+
 from pathlib import Path
-from langchain_chroma import Chroma 
-CHROMA_DIR = str(Path(__file__).resolve().parent.parent / "chroma_db")
+from functools import lru_cache
+
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_chroma import Chroma
+
+
+# --------------------------------------------------
+# CHROMA DATABASE SETTINGS
+# --------------------------------------------------
+
+CHROMA_DIR = str(
+    Path(__file__).resolve().parent.parent / "chroma_db"
+)
 
 COLLECTION_NAME = "studybuddy_knowledge"
 
-# Selected chunk size
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 100
 
-# Local embedding model
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
+# --------------------------------------------------
+# SPLIT DOCUMENTS
+# --------------------------------------------------
+
 def split_docs(docs):
-    """
-    Split documents into smaller chunks.
-    """
+    """Split loaded documents into smaller chunks."""
+
+    if not docs:
+        return []
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
@@ -33,64 +45,96 @@ def split_docs(docs):
     return chunks
 
 
-def get_embeddings():
-    """
-    Load and return the embedding model.
-    """
+# --------------------------------------------------
+# LOAD EMBEDDINGS
+# --------------------------------------------------
 
-    embeddings = HuggingFaceEmbeddings(
+@lru_cache(maxsize=1)
+def get_embeddings():
+    """Load the local Hugging Face embedding model once."""
+
+    return HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL
     )
 
-    return embeddings
 
+# --------------------------------------------------
+# LOAD CHROMA VECTOR STORE
+# --------------------------------------------------
 
-def build_index(docs):
-    """
-    Build the Chroma index only if it is empty.
-    docs should contain the original loaded documents.
-    """
-
-    chunks = split_docs(docs)
-    embeddings = get_embeddings()
+def get_vectorstore():
+    """Load the persistent Chroma database."""
 
     vector_store = Chroma(
         collection_name=COLLECTION_NAME,
-        embedding_function=embeddings,
+        embedding_function=get_embeddings(),
         persist_directory=CHROMA_DIR
     )
-
-    # Check whether documents already exist
-    existing_ids = vector_store.get()["ids"]
-
-    if len(existing_ids) == 0:
-        vector_store.add_documents(chunks)
-        print(f"Added {len(chunks)} chunks to Chroma.")
-    else:
-        print(f"Chroma already contains {len(existing_ids)} chunks.")
-        print("Skipping indexing to avoid duplicates.")
 
     return vector_store
 
 
-def get_retriever(search_type="similarity", k=4):
-    """
-    Return a Chroma retriever.
-    Supports similarity search and MMR.
-    """
+# --------------------------------------------------
+# BUILD CHROMA INDEX
+# --------------------------------------------------
 
-    embeddings = get_embeddings()
+def build_index(docs):
+    """Add document chunks to Chroma if the database is empty."""
 
-    vector_store = Chroma(
-        collection_name=COLLECTION_NAME,
-        embedding_function=embeddings,
-        persist_directory=CHROMA_DIR
-    )
+    if not docs:
+        raise ValueError(
+            "No documents found. Add PDF or TXT files to the data folder."
+        )
 
-    return vector_store.as_retriever(
-        search_type=search_type,
+    chunks = split_docs(docs)
+
+    if not chunks:
+        raise ValueError("Document splitting produced no chunks.")
+
+    vector_store = get_vectorstore()
+
+    existing_ids = vector_store.get()["ids"]
+
+    if existing_ids:
+        print(
+            f"Chroma already contains {len(existing_ids)} chunks."
+        )
+        print("Skipping indexing to avoid duplicates.")
+
+    else:
+        vector_store.add_documents(chunks)
+
+        print(
+            f"Successfully added {len(chunks)} chunks to Chroma."
+        )
+
+    return vector_store
+
+
+# --------------------------------------------------
+# GET RETRIEVER
+# --------------------------------------------------
+
+def get_retriever(k=4):
+    """Return a similarity-search retriever."""
+
+    if k < 1:
+        raise ValueError("k must be at least 1.")
+
+    vector_store = get_vectorstore()
+
+    existing_ids = vector_store.get()["ids"]
+
+    if not existing_ids:
+        raise ValueError(
+            "Chroma database is empty. Run build_index(docs) first."
+        )
+
+    retriever = vector_store.as_retriever(
+        search_type="similarity",
         search_kwargs={
-            "k": k,
-            "fetch_k": max(20, k * 2)
+            "k": k
         }
     )
+
+    return retriever
